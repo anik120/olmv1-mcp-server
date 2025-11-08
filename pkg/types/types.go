@@ -5,6 +5,7 @@ import (
 
 	operatorv1 "github.com/operator-framework/operator-controller/api/v1"
 	olmv0types "github.com/operator-framework/operator-lifecycle-manager/olmv0-mcp-server/pkg/types"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
@@ -28,6 +29,9 @@ type OperatorV1ClientInterface interface {
 	CreateClusterExtension(ctx context.Context, ce *operatorv1.ClusterExtension) (*operatorv1.ClusterExtension, error)
 	UpdateClusterExtension(ctx context.Context, ce *operatorv1.ClusterExtension) (*operatorv1.ClusterExtension, error)
 	DeleteClusterExtension(ctx context.Context, name string) error
+	ListCRDs(ctx context.Context) (*apiextensionsv1.CustomResourceDefinitionList, error)
+	GetCRD(ctx context.Context, name string) (*apiextensionsv1.CustomResourceDefinition, error)
+	UpdateCRD(ctx context.Context, crd *apiextensionsv1.CustomResourceDefinition) error
 }
 
 // Re-export MCP protocol types from v0 for consistency

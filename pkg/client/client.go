@@ -6,6 +6,7 @@ import (
 
 	operatorv1 "github.com/operator-framework/operator-controller/api/v1"
 	"github.com/operator-framework/operator-lifecycle-manager/olmv1-mcp-server/pkg/types"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
@@ -20,6 +21,9 @@ func NewOperatorV1Client(config *rest.Config) (types.OperatorV1ClientInterface, 
 	scheme := runtime.NewScheme()
 	if err := operatorv1.AddToScheme(scheme); err != nil {
 		return nil, fmt.Errorf("failed to add operator v1 types to scheme: %w", err)
+	}
+	if err := apiextensionsv1.AddToScheme(scheme); err != nil {
+		return nil, fmt.Errorf("failed to add apiextensions v1 types to scheme: %w", err)
 	}
 
 	c, err := client.New(config, client.Options{
@@ -86,6 +90,29 @@ func (c *OperatorV1Client) DeleteClusterExtension(ctx context.Context, name stri
 	}
 	if err := c.client.Delete(ctx, ce); err != nil {
 		return fmt.Errorf("failed to delete ClusterExtension %s: %w", name, err)
+	}
+	return nil
+}
+
+func (c *OperatorV1Client) ListCRDs(ctx context.Context) (*apiextensionsv1.CustomResourceDefinitionList, error) {
+	var list apiextensionsv1.CustomResourceDefinitionList
+	if err := c.client.List(ctx, &list); err != nil {
+		return nil, fmt.Errorf("failed to list CRDs: %w", err)
+	}
+	return &list, nil
+}
+
+func (c *OperatorV1Client) GetCRD(ctx context.Context, name string) (*apiextensionsv1.CustomResourceDefinition, error) {
+	var crd apiextensionsv1.CustomResourceDefinition
+	if err := c.client.Get(ctx, client.ObjectKey{Name: name}, &crd); err != nil {
+		return nil, fmt.Errorf("failed to get CRD %s: %w", name, err)
+	}
+	return &crd, nil
+}
+
+func (c *OperatorV1Client) UpdateCRD(ctx context.Context, crd *apiextensionsv1.CustomResourceDefinition) error {
+	if err := c.client.Update(ctx, crd); err != nil {
+		return fmt.Errorf("failed to update CRD %s: %w", crd.Name, err)
 	}
 	return nil
 }

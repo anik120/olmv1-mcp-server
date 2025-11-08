@@ -19,6 +19,55 @@ func NewMigrationTools(server *types.MCPServer) *MigrationTools {
 	return &MigrationTools{server: server}
 }
 
+// cleanupCRDOwnership removes OLMv0 ownership labels and annotations from CRDs
+// to allow OLMv1 to adopt them
+func (t *MigrationTools) cleanupCRDOwnership(ctx context.Context, namespace, operatorName string) (int, error) {
+	crds, err := t.server.V1Client.ListCRDs(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to list CRDs: %w", err)
+	}
+
+	cleanedCount := 0
+	for i := range crds.Items {
+		crd := &crds.Items[i]
+		needsUpdate := false
+
+		// Check if this CRD has OLMv0 ownership labels/annotations
+		if crd.Labels != nil {
+			// Remove OLMv0 ownership labels
+			labelKey := fmt.Sprintf("operators.coreos.com/%s.%s", operatorName, namespace)
+			if _, exists := crd.Labels[labelKey]; exists {
+				delete(crd.Labels, labelKey)
+				needsUpdate = true
+			}
+			if _, exists := crd.Labels["olm.managed"]; exists {
+				delete(crd.Labels, "olm.managed")
+				needsUpdate = true
+			}
+		}
+
+		if crd.Annotations != nil {
+			// Remove OLMv0 installation annotations
+			for key := range crd.Annotations {
+				if strings.HasPrefix(key, "operatorframework.io/installed-alongside-") {
+					delete(crd.Annotations, key)
+					needsUpdate = true
+				}
+			}
+		}
+
+		// Update the CRD if needed
+		if needsUpdate {
+			if err := t.server.V1Client.UpdateCRD(ctx, crd); err != nil {
+				return cleanedCount, fmt.Errorf("failed to update CRD %s: %w", crd.Name, err)
+			}
+			cleanedCount++
+		}
+	}
+
+	return cleanedCount, nil
+}
+
 func (t *MigrationTools) PlanMigration(ctx context.Context, params map[string]string) (*types.MCPToolResult, error) {
 	namespace := params["namespace"]
 	if namespace == "" {
@@ -338,6 +387,26 @@ func (t *MigrationTools) ExecuteMigration(ctx context.Context, params map[string
 		for _, catalog := range catalogs.Items {
 			catalogMap[catalog.Name] = catalog.Name
 		}
+	}
+
+	// Clean up CRD ownership labels before migration
+	output.WriteString("🧹 Cleaning up CRD ownership labels from OLMv0...\n")
+	totalCleaned := 0
+	for _, sub := range subscriptions.Items {
+		if !dryRun {
+			cleanedCount, err := t.cleanupCRDOwnership(ctx, sub.Namespace, sub.Spec.Package)
+			if err != nil {
+				output.WriteString(fmt.Sprintf("  ⚠️  Warning: Failed to clean CRDs for %s: %v\n", sub.Spec.Package, err))
+			} else if cleanedCount > 0 {
+				output.WriteString(fmt.Sprintf("  ✅ Cleaned %d CRD(s) for %s\n", cleanedCount, sub.Spec.Package))
+				totalCleaned += cleanedCount
+			}
+		} else {
+			output.WriteString(fmt.Sprintf("  📝 Would clean CRD ownership labels for %s\n", sub.Spec.Package))
+		}
+	}
+	if totalCleaned > 0 {
+		output.WriteString(fmt.Sprintf("\n✅ Total CRDs cleaned: %d\n\n", totalCleaned))
 	}
 
 	// Process each subscription
